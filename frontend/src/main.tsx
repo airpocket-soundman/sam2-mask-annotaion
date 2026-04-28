@@ -7,6 +7,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  Eye,
+  EyeOff,
   FolderOpen,
   Plus,
   RotateCcw,
@@ -105,6 +107,7 @@ function App() {
   const [cursorPoint, setCursorPoint] = useState<CanvasPoint | null>(null);
   const [panOffset, setPanOffset] = useState<PanOffset>({ x: 0, y: 0 });
   const [ctrlPressed, setCtrlPressed] = useState(false);
+  const [viewMode, setViewMode] = useState<"normal" | "spotlight">("normal");
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const workspaceRef = useRef<HTMLElement | null>(null);
@@ -189,27 +192,44 @@ function App() {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(imageRef.current, 0, 0, canvas.width, canvas.height);
 
+    const spotlightAlphaCanvases: HTMLCanvasElement[] = [];
+
     detail.annotations.forEach((annotation, idx) => {
       const maskCanvas = maskCanvases.current.get(annotation.id);
       if (!maskCanvas) return;
       const color = colorPalette[idx % colorPalette.length];
       const isHovered = annotation.id === hoveredInstanceId;
+      const isSelected = annotation.id === selectedId;
       const maskCtx = maskCanvas.getContext("2d");
       if (!maskCtx) return;
       const source = maskCtx.getImageData(0, 0, maskCanvas.width, maskCanvas.height);
       const overlay = ctx.createImageData(maskCanvas.width, maskCanvas.height);
+      const alphaImage =
+        viewMode === "spotlight" ? ctx.createImageData(maskCanvas.width, maskCanvas.height) : null;
       for (let i = 0; i < source.data.length; i += 4) {
         if (source.data[i] > 127) {
           overlay.data[i] = color[0];
           overlay.data[i + 1] = color[1];
           overlay.data[i + 2] = color[2];
-          overlay.data[i + 3] = isHovered ? 210 : annotation.id === selectedId ? 150 : 95;
+          overlay.data[i + 3] = isHovered ? 210 : isSelected ? 150 : 95;
+          if (alphaImage) alphaImage.data[i + 3] = 255;
         }
       }
       const tinted = document.createElement("canvas");
       tinted.width = maskCanvas.width;
       tinted.height = maskCanvas.height;
       tinted.getContext("2d")?.putImageData(overlay, 0, 0);
+
+      if (alphaImage) {
+        const alphaCanvas = document.createElement("canvas");
+        alphaCanvas.width = maskCanvas.width;
+        alphaCanvas.height = maskCanvas.height;
+        alphaCanvas.getContext("2d")?.putImageData(alphaImage, 0, 0);
+        spotlightAlphaCanvases.push(alphaCanvas);
+      }
+
+      if (viewMode === "spotlight" && isSelected) return;
+
       if (isHovered) {
         ctx.save();
         ctx.shadowColor = `rgb(${color.join(",")})`;
@@ -219,6 +239,22 @@ function App() {
       }
       ctx.drawImage(tinted, 0, 0, canvas.width, canvas.height);
     });
+
+    if (viewMode === "spotlight") {
+      const spotlight = document.createElement("canvas");
+      spotlight.width = canvas.width;
+      spotlight.height = canvas.height;
+      const sctx = spotlight.getContext("2d");
+      if (sctx) {
+        sctx.fillStyle = "rgba(0,0,0,0.70)";
+        sctx.fillRect(0, 0, spotlight.width, spotlight.height);
+        sctx.globalCompositeOperation = "destination-out";
+        spotlightAlphaCanvases.forEach((alphaCanvas) => {
+          sctx.drawImage(alphaCanvas, 0, 0, spotlight.width, spotlight.height);
+        });
+        ctx.drawImage(spotlight, 0, 0);
+      }
+    }
 
     if (cursorPoint) {
       const scaleX = canvas.width / detail.width;
@@ -246,7 +282,7 @@ function App() {
 
       ctx.restore();
     }
-  }, [brushSize, cursorPoint, detail, hoveredInstanceId, sam2Support, selectedId, zoom]);
+  }, [brushSize, cursorPoint, detail, hoveredInstanceId, sam2Support, selectedId, viewMode, zoom]);
 
   const loadDetail = useCallback(
     async (index: number, imageCount = images.length) => {
@@ -777,6 +813,13 @@ function App() {
         <div className="brand">
           <Sparkles size={20} />
           <h1>SAM2 Mask Annotation</h1>
+          <button
+            className={viewMode === "spotlight" ? "active" : ""}
+            title={viewMode === "spotlight" ? "Spotlight view (click for normal)" : "Normal view (click for spotlight)"}
+            onClick={() => setViewMode((mode) => (mode === "spotlight" ? "normal" : "spotlight"))}
+          >
+            {viewMode === "spotlight" ? <EyeOff size={18} /> : <Eye size={18} />}
+          </button>
           <button title="Reset all mask edits" onClick={() => resetAllMaskEdits().catch((error) => setStatus(`Reset error: ${error.message}`))}>
             <Trash2 size={18} />
           </button>
