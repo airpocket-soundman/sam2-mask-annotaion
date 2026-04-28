@@ -601,7 +601,20 @@ function App() {
       if (!event.ctrlKey) return;
       event.preventDefault();
       const factor = event.deltaY < 0 ? 1.12 : 0.88;
-      setZoom((value) => Math.min(12, Math.max(0.15, value * factor)));
+      const canvas = canvasRef.current;
+      const rect = canvas?.getBoundingClientRect();
+      setZoom((oldZoom) => {
+        const newZoom = Math.min(12, Math.max(0.15, oldZoom * factor));
+        if (newZoom === oldZoom || !rect) return newZoom;
+        const ratio = newZoom / oldZoom;
+        const mx = event.clientX - rect.left;
+        const my = event.clientY - rect.top;
+        setPanOffset((prev) => ({
+          x: prev.x - mx * (ratio - 1),
+          y: prev.y - my * (ratio - 1)
+        }));
+        return newZoom;
+      });
     };
     workspace.addEventListener("wheel", handleWheel, { passive: false });
     return () => {
