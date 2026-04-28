@@ -223,3 +223,5 @@ frontend/node_modules/
 frontend/dist/
 datasets/images/
 datasets/obj_train_data/
+datasets/raw/
+.claude/
